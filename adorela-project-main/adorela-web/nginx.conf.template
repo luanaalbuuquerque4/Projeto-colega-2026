@@ -1,0 +1,53 @@
+server {
+    listen 80;
+    server_name _;
+    
+    # Redireciona 80 -> 443
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name _;
+
+    ssl_certificate /etc/nginx/certs/nginx.crt;
+    ssl_certificate_key /etc/nginx/certs/nginx.key;
+    
+    # HSTS Habilitado
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    
+    # Mitigação XSS (CSP)
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' http://* https://*;" always;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # Gzip
+    gzip on;
+    gzip_types text/plain text/css application/json application/javascript text/xml application/xml text/javascript image/svg+xml;
+    gzip_min_length 256;
+
+    # Cache para assets estáticos (JS, CSS, imagens com hash)
+    location ~* \.(?:css|js|woff2?|ttf|eot|svg|png|jpg|jpeg|gif|ico|webp)$ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+        try_files $uri =404;
+    }
+
+    # Proxy reverso para a API do backend
+    location /api/ {
+        proxy_pass http://${API_HOST}:${API_PORT}/api/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # Upload de arquivos até 10MB
+        client_max_body_size 10m;
+    }
+
+    # Angular SPA - todas as rotas caem no index.html
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
